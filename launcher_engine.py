@@ -290,6 +290,33 @@ def save_instance_launch_config(
     manager._save_registry(reg)
 
 
+def _sanitize_bootstrap_classpath(cmd: list[str]) -> list[str]:
+    """Remove jars duplicados do -cp no Forge/NeoForge (BootstrapLauncher).
+
+    Versões instaladas pelo Legacy Launcher listam client-slim/client-srg/forge-client
+    em `libraries` no JSON da versão; colocá-los no -cp faz o JPMS carregar os módulos
+    `client` e `minecraft` em duplicidade (ResolutionException).
+    """
+    if "cpw.mods.bootstraplauncher.BootstrapLauncher" not in cmd:
+        return cmd
+
+    skip_patterns = (
+        re.compile(r"client-[^/]+-(?:slim|srg)\.jar$"),
+        re.compile(r"forge-[^/]+-client\.jar$"),
+        re.compile(r"/versions/[^/]+/[^/]+\.jar$"),
+    )
+    out = list(cmd)
+    for i, arg in enumerate(out):
+        if arg == "-cp" and i + 1 < len(out):
+            entries = out[i + 1].split(os.pathsep)
+            filtered = [
+                e for e in entries if not any(pat.search(e.replace("\\", "/")) for pat in skip_patterns)
+            ]
+            out[i + 1] = os.pathsep.join(filtered)
+            break
+    return out
+
+
 def launch_instance(
     manager: InstanceManager,
     inst: Instance,
@@ -335,7 +362,9 @@ def launch_instance(
         "launcherVersion": "2.0.0",
     }
 
-    cmd = mll.command.get_minecraft_command(ver, str(inst.path), options)
+    cmd = _sanitize_bootstrap_classpath(
+        mll.command.get_minecraft_command(ver, str(inst.path), options)
+    )
 
     if settings.get("use_gamemode", True) and GAMEMODERUN:
         cmd = [GAMEMODERUN, *cmd]
