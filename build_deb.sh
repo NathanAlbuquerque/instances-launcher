@@ -3,7 +3,7 @@ set -euo pipefail
 
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PKG_NAME="instances"
-VERSION="2.0.0"
+VERSION="2.0.1"
 ARCH="all"
 BUILD_ROOT="$(mktemp -d)"
 PKG_DIR="$BUILD_ROOT/${PKG_NAME}_${VERSION}_${ARCH}"
