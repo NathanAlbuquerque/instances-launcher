@@ -1,0 +1,12 @@
+# Dependências embutidas no build e artefatos gerados
+vendor/
+dist/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Arquivos locais auxiliares (não fazem parte do pacote público)
+legacy-bg.jpg
+legacy-icon.svg
+launch-legacy.sh
