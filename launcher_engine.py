@@ -359,7 +359,7 @@ def launch_instance(
         "executablePath": java_exec,
         "jvmArguments": jvm_args,
         "launcherName": "Instances",
-        "launcherVersion": "2.0.0",
+        "launcherVersion": "2.2.0",
     }
 
     cmd = _sanitize_bootstrap_classpath(

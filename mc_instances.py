@@ -4,10 +4,13 @@
 from __future__ import annotations
 
 import io
+import json
 import subprocess
 import sys
 import threading
+import time
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
@@ -55,7 +58,8 @@ from modpack_installer import (  # noqa: E402
 )
 
 APP_ID = "dev.nemo.MCInstances"
-APP_VERSION = "2.1.0"
+APP_VERSION = "2.2.0"
+GITHUB_RELEASES_API = "https://api.github.com/repos/NathanAlbuquerque/instances-launcher/releases/latest"
 GITHUB_CONTRIBUTING_URL = "https://github.com/NathanAlbuquerque/instances-launcher/blob/main/CONTRIBUTING.md"
 CARD_WIDTH = 304
 COVER_W = 304
@@ -215,7 +219,75 @@ flowboxchild:selected {
     padding: 6px 10px;
     border-radius: 8px;
 }
+.playtime-meta {
+    font-size: 11.5px;
+    opacity: 0.58;
+}
+.update-pill {
+    background-color: rgba(22, 163, 74, 0.18);
+    color: #4ade80;
+    border: 1px solid rgba(74, 222, 128, 0.45);
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 2px 10px;
+    border-radius: 999px;
+}
 """
+
+
+def parse_semver(tag: str) -> tuple[int, ...]:
+    nums = []
+    for part in tag.lstrip("vV").split("."):
+        digits = "".join(ch for ch in part if ch.isdigit())
+        nums.append(int(digits) if digits else 0)
+    return tuple(nums)
+
+
+def check_latest_release() -> Optional[tuple[str, str]]:
+    """Consulta a última release no GitHub e retorna (tag, url) se for mais nova que APP_VERSION."""
+    try:
+        req = urllib.request.Request(
+            GITHUB_RELEASES_API,
+            headers={"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"},
+        )
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        tag = str(data.get("tag_name") or "").strip()
+        url = str(data.get("html_url") or "").strip()
+        if tag and url and parse_semver(tag) > parse_semver(APP_VERSION):
+            return tag, url
+    except Exception:
+        pass
+    return None
+
+
+def format_playtime(seconds: int) -> str:
+    if seconds <= 0:
+        return ""
+    mins = seconds // 60
+    if mins < 1:
+        return "< 1 min"
+    if mins < 60:
+        return f"{mins} min"
+    hours, rem = divmod(mins, 60)
+    return f"{hours}h {rem:02d}m" if rem else f"{hours}h"
+
+
+def format_last_played(iso_str: str) -> str:
+    if not iso_str:
+        return ""
+    try:
+        dt = datetime.fromisoformat(iso_str)
+        days = (datetime.now().date() - dt.date()).days
+        if days <= 0:
+            return "hoje"
+        if days == 1:
+            return "ontem"
+        if days < 30:
+            return f"há {days} dias"
+        return dt.strftime("%d/%m/%Y")
+    except Exception:
+        return ""
 
 
 def make_github_icon(size: int = 16) -> Gtk.Picture:
@@ -810,7 +882,8 @@ class GameConsoleWindow(Adw.Window):
 
     def __init__(
         self,
-        parent: Gtk.Window,
+        parent: MainWindow,
+        manager: InstanceManager,
         inst: Instance,
         version_id: str,
         ram_mb: int,
@@ -823,7 +896,11 @@ class GameConsoleWindow(Adw.Window):
             default_height=500,
             title=f"Console — {inst.name}",
         )
+        self.main_win = parent
+        self.manager = manager
+        self.inst = inst
         self.proc = proc
+        self._start_mono = time.monotonic()
         self._lines: list[str] = []
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -875,11 +952,19 @@ class GameConsoleWindow(Adw.Window):
         GLib.idle_add(self._on_exit, rc)
 
     def _on_exit(self, rc: int) -> None:
+        elapsed = int(time.monotonic() - self._start_mono)
+        try:
+            self.manager.record_play_session(self.inst.id, elapsed)
+            self.main_win.refresh()
+        except Exception:
+            pass
         self.stop_btn.set_sensitive(False)
+        dur = format_playtime(elapsed)
+        suffix = f" • Sessão: {dur}" if dur else ""
         if rc == 0:
-            self.title_w.set_subtitle("Encerrado normalmente (código 0)")
+            self.title_w.set_subtitle(f"Encerrado normalmente (código 0){suffix}")
         else:
-            self.title_w.set_subtitle(f"Encerrado com erro / crash (código {rc})")
+            self.title_w.set_subtitle(f"Encerrado com erro / crash (código {rc}){suffix}")
 
     def _on_stop(self, *_args) -> None:
         if self.proc.poll() is None:
@@ -1864,9 +1949,15 @@ class MainWindow(Adw.ApplicationWindow):
         self.flow.set_max_children_per_line(4)
         body.append(self.flow)
 
-        # Rodapé discreto com versão e link do GitHub (CONTRIBUTING.md)
+        # Rodapé discreto com verificador de update, versão e link do GitHub (CONTRIBUTING.md)
         footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         footer.add_css_class("footer-bar")
+
+        self.update_btn = Gtk.Button()
+        self.update_btn.add_css_class("update-pill")
+        self.update_btn.set_visible(False)
+        self.update_btn.set_valign(Gtk.Align.CENTER)
+        footer.append(self.update_btn)
 
         spacer = Gtk.Box()
         spacer.set_hexpand(True)
@@ -1894,6 +1985,22 @@ class MainWindow(Adw.ApplicationWindow):
         self.refresh()
         self.root_stack.set_visible_child_name("splash")
         self._start_entrance_animation()
+        self._check_app_updates_async()
+
+    def _check_app_updates_async(self) -> None:
+        def worker() -> None:
+            res = check_latest_release()
+            if res:
+                tag, url = res
+                GLib.idle_add(self._show_update_pill, tag, url)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _show_update_pill(self, tag: str, url: str) -> None:
+        self.update_btn.set_label(f"Nova versão {tag} disponível")
+        self.update_btn.set_tooltip_text(f"Abrir release {tag} no GitHub")
+        self.update_btn.connect("clicked", lambda *_: open_url(url))
+        self.update_btn.set_visible(True)
 
     def _start_entrance_animation(self) -> None:
         """Animação suave de entrada (60 FPS, funciona mesmo com animações do GNOME desligadas)."""
@@ -2109,6 +2216,21 @@ class MainWindow(Adw.ApplicationWindow):
         desc_lbl.set_vexpand(True)
         inner.append(desc_lbl)
 
+        # Tempo de jogo e última sessão
+        pt = format_playtime(inst.playtime_seconds)
+        lp = format_last_played(inst.last_played_at)
+        if pt and lp:
+            play_txt = f"Jogado: {pt} • {lp}"
+        elif pt:
+            play_txt = f"Jogado: {pt}"
+        elif lp:
+            play_txt = f"Última vez: {lp}"
+        else:
+            play_txt = "Ainda não jogado"
+        play_lbl = Gtk.Label(label=play_txt, xalign=0)
+        play_lbl.add_css_class("playtime-meta")
+        inner.append(play_lbl)
+
         btn_row = Gtk.Box(spacing=6, margin_top=10)
 
         play_btn = Gtk.Button()
@@ -2166,6 +2288,7 @@ class MainWindow(Adw.ApplicationWindow):
             sensitive=not is_active,
         )
         add_menu_item("folder-open-symbolic", "Abrir pasta", lambda i=inst: self._on_open_folder(i))
+        add_menu_item("edit-copy-symbolic", "Duplicar instância…", lambda i=inst: self._on_clone_instance(i))
         add_menu_item("document-save-symbolic", "Exportar (.zip)…", lambda i=inst: self._on_export_instance(i))
         add_menu_item("document-edit-symbolic", "Editar instância", lambda i=inst: self._on_edit_instance(i))
         pop_box.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
@@ -2302,8 +2425,82 @@ class MainWindow(Adw.ApplicationWindow):
             return
         self.refresh()
         self.show_toast(f"Iniciando '{inst.name}' ({ver})…")
-        console = GameConsoleWindow(self, inst, ver, ram, proc)
+        console = GameConsoleWindow(self, self.manager, inst, ver, ram, proc)
         console.present()
+
+    def _on_clone_instance(self, inst: Instance) -> None:
+        dlg = Adw.Window(
+            transient_for=self,
+            modal=True,
+            default_width=420,
+            default_height=200,
+            resizable=False,
+            title=f"Duplicar — {inst.name}",
+        )
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        dlg.set_content(root)
+
+        hdr = Adw.HeaderBar()
+        hdr.set_show_start_title_buttons(False)
+        hdr.set_show_end_title_buttons(False)
+        cancel_btn = Gtk.Button(label="Cancelar")
+        cancel_btn.connect("clicked", lambda *_: dlg.close())
+        hdr.pack_start(cancel_btn)
+
+        ok_btn = Gtk.Button(label="Duplicar")
+        ok_btn.add_css_class("suggested-action")
+        hdr.pack_end(ok_btn)
+        root.append(hdr)
+
+        body = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=12,
+            margin_top=18,
+            margin_bottom=18,
+            margin_start=18,
+            margin_end=18,
+        )
+        group = Adw.PreferencesGroup(
+            description="Copia mods, configs, saves, capa, versão e RAM sem duplicar assets/libraries compartilhados."
+        )
+        name_row = Adw.EntryRow(title="Nome da nova cópia")
+        name_row.set_text(f"{inst.name} (Cópia)")
+        group.add(name_row)
+        body.append(group)
+        root.append(body)
+
+        def start_clone(*_a) -> None:
+            new_name = name_row.get_text().strip()
+            if not new_name:
+                return
+            dlg.close()
+            prog = InstallProgressDialog(self, f"Duplicando {inst.name}")
+            prog.present()
+
+            def worker() -> None:
+                try:
+                    cloned = self.manager.clone_instance(
+                        inst.id,
+                        new_name,
+                        progress=lambda f, m: GLib.idle_add(prog.update_progress, f, m),
+                    )
+                    GLib.idle_add(self._on_clone_done, prog, cloned, None)
+                except Exception as exc:
+                    GLib.idle_add(self._on_clone_done, prog, None, str(exc))
+
+            threading.Thread(target=worker, daemon=True).start()
+
+        ok_btn.connect("clicked", start_clone)
+        name_row.connect("entry-activated", start_clone)
+        dlg.present()
+
+    def _on_clone_done(self, prog: InstallProgressDialog, cloned: Optional[Instance], err: Optional[str]) -> None:
+        prog.close()
+        if err or cloned is None:
+            self.show_error("Erro ao duplicar instância", err or "Erro desconhecido.")
+            return
+        self.refresh()
+        self.show_toast(f"Instância '{cloned.name}' duplicada com sucesso!")
 
     def _on_activate(self, inst: Instance) -> None:
         try:

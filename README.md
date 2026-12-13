@@ -20,7 +20,7 @@ Aplicativo desktop nativo para Linux (Ubuntu / GNOME) escrito em **Python + GTK4
 Baixe o arquivo `.deb` mais recente na aba **[Releases](../../releases/latest)** e instale com:
 
 ```bash
-sudo apt install ./instances_2.0.0_all.deb
+sudo apt install ./instances_2.2.0_all.deb
 ```
 
 O pacote instala automaticamente as dependências do sistema (`python3-gi`, `gir1.2-gtk-4.0`, `gir1.2-adw-1`, `python3-pil`), o executável `/usr/bin/instances`, o ícone e o atalho no menu de aplicativos.

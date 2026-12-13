@@ -44,6 +44,8 @@ class Instance:
     created_at: str = ""
     last_synced_at: str = ""
     legacy_profile: dict = field(default_factory=dict)
+    playtime_seconds: int = 0
+    last_played_at: str = ""
 
     @property
     def path(self) -> Path:
@@ -424,3 +426,66 @@ class InstanceManager:
 
         reg["instances"] = [i for i in reg["instances"] if i["id"] != instance_id]
         self._save_registry(reg)
+
+    def record_play_session(self, instance_id: str, elapsed_seconds: int) -> None:
+        """Soma o tempo jogado e atualiza o timestamp de última sessão."""
+        reg = self._load_registry()
+        now = datetime.now().isoformat(timespec="seconds")
+        changed = False
+        for item in reg["instances"]:
+            if item["id"] == instance_id:
+                item["playtime_seconds"] = int(item.get("playtime_seconds") or 0) + max(0, int(elapsed_seconds))
+                item["last_played_at"] = now
+                changed = True
+                break
+        if changed:
+            self._save_registry(reg)
+
+    def clone_instance(
+        self,
+        source_id: str,
+        new_name: str,
+        progress=None,
+    ) -> Instance:
+        """Clona uma instância existente (mods, configs, saves, versão e RAM) sem copiar caches/logs."""
+        cb = progress or (lambda _f, _m: None)
+        src = self.get_instance(source_id)
+        if src is None:
+            raise ValueError(f"Instância de origem não encontrada: {source_id}")
+
+        new_name = new_name.strip()
+        if not new_name:
+            raise ValueError("Informe um nome para a instância duplicada.")
+
+        cb(0.05, f"Preparando cópia de '{src.name}'…")
+        cloned = self.create_instance(
+            name=new_name,
+            description=src.description,
+            image_path=src.image,
+            activate=False,
+        )
+
+        # Copia perfil do launcher (versão, RAM, Java)
+        if src.legacy_profile:
+            reg = self._load_registry()
+            for item in reg["instances"]:
+                if item["id"] == cloned.id:
+                    item["legacy_profile"] = dict(src.legacy_profile)
+                    break
+            self._save_registry(reg)
+            cloned.legacy_profile = dict(src.legacy_profile)
+
+        skip_dirs = set(SHARED_SUBDIRS) | {"logs", ".cache", ".mixin.out", "particular_cache", "crash-reports"}
+        items = [p for p in src.path.iterdir() if not p.is_symlink() and p.name not in skip_dirs]
+        total = max(len(items), 1)
+
+        for idx, entry in enumerate(items, start=1):
+            dst = cloned.path / entry.name
+            if entry.is_dir():
+                shutil.copytree(entry, dst, symlinks=False, dirs_exist_ok=True)
+            elif entry.is_file():
+                shutil.copy2(entry, dst)
+            cb(0.10 + 0.88 * (idx / total), f"Copiando {entry.name} ({idx}/{total})…")
+
+        cb(1.0, "Instância duplicada com sucesso!")
+        return cloned
