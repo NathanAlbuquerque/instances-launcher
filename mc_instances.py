@@ -2053,6 +2053,16 @@ class MainWindow(Adw.ApplicationWindow):
         play_btn.connect("clicked", lambda *_, i=inst: self._on_play_instance(i))
         btn_row.append(play_btn)
 
+        act_btn = Gtk.Button.new_from_icon_name("emblem-default-symbolic")
+        act_btn.add_css_class("card-btn")
+        act_btn.set_sensitive(not is_active)
+        act_btn.set_tooltip_text(
+            "Esta instância já é a vigente" if is_active else "Definir como instância vigente (sem abrir o jogo)"
+        )
+        if not is_active:
+            act_btn.connect("clicked", lambda *_, i=inst: self._on_activate(i))
+        btn_row.append(act_btn)
+
         mods_btn = Gtk.Button.new_from_icon_name("application-x-addon-symbolic")
         mods_btn.add_css_class("card-btn")
         mods_btn.set_tooltip_text("Gerenciar mods desta instância")
