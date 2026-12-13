@@ -55,9 +55,13 @@ from modpack_installer import (  # noqa: E402
 )
 
 APP_ID = "dev.nemo.MCInstances"
+APP_VERSION = "2.1.0"
+GITHUB_CONTRIBUTING_URL = "https://github.com/NathanAlbuquerque/instances-launcher/blob/main/CONTRIBUTING.md"
 CARD_WIDTH = 304
 COVER_W = 304
 COVER_H = 160
+
+GITHUB_SVG = b"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="#cbd5e1"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55 0-.27-.01-1.17-.02-2.12-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.19-3.08-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11.03 11.03 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.08 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14 0 1.55-.01 2.79-.01 3.17 0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>"""
 
 CSS = b"""
 window {
@@ -199,7 +203,32 @@ flowboxchild:selected {
     min-height: 4px;
     border-radius: 999px;
 }
+.footer-bar {
+    border-top: 1px solid alpha(@window_fg_color, 0.08);
+    padding: 6px 18px;
+}
+.footer-text {
+    font-size: 11.5px;
+    opacity: 0.62;
+}
+.popover-menu-btn {
+    padding: 6px 10px;
+    border-radius: 8px;
+}
 """
+
+
+def make_github_icon(size: int = 16) -> Gtk.Picture:
+    tex = Gdk.Texture.new_from_bytes(GLib.Bytes.new(GITHUB_SVG))
+    pic = Gtk.Picture.new_for_paintable(tex)
+    pic.set_size_request(size, size)
+    pic.set_can_shrink(True)
+    pic.set_valign(Gtk.Align.CENTER)
+    return pic
+
+
+def open_url(url: str) -> None:
+    subprocess.Popen(["xdg-open", url])
 
 
 def format_downloads(n: int) -> str:
@@ -1042,6 +1071,24 @@ class SettingsDialog(Adw.Window):
         cf_group.add(self.key_row)
         body.append(cf_group)
 
+        about_group = Adw.PreferencesGroup(title="Sobre")
+        ver_row = Adw.ActionRow(
+            title="Instances Launcher",
+            subtitle=f"Versão {APP_VERSION}",
+        )
+        gh_btn = Gtk.Button()
+        gh_btn.add_css_class("flat")
+        gh_btn.set_valign(Gtk.Align.CENTER)
+        gh_btn.set_tooltip_text("Abrir guia de contribuição no GitHub")
+        gh_box = Gtk.Box(spacing=6)
+        gh_box.append(make_github_icon(16))
+        gh_box.append(Gtk.Label(label="Contribuir"))
+        gh_btn.set_child(gh_box)
+        gh_btn.connect("clicked", lambda *_: open_url(GITHUB_CONTRIBUTING_URL))
+        ver_row.add_suffix(gh_btn)
+        about_group.add(ver_row)
+        body.append(about_group)
+
     def _on_save(self, *_args) -> None:
         update_launcher_settings(
             username=self.nick_row.get_text().strip() or "NRAlbukas",
@@ -1807,14 +1854,42 @@ class MainWindow(Adw.ApplicationWindow):
 
         self.flow = Gtk.FlowBox()
         self.flow.set_valign(Gtk.Align.START)
-        self.flow.set_halign(Gtk.Align.START)
+        self.flow.set_halign(Gtk.Align.FILL)
+        self.flow.set_hexpand(True)
         self.flow.set_selection_mode(Gtk.SelectionMode.NONE)
-        self.flow.set_homogeneous(True)
+        self.flow.set_homogeneous(False)
         self.flow.set_column_spacing(20)
         self.flow.set_row_spacing(20)
         self.flow.set_min_children_per_line(1)
         self.flow.set_max_children_per_line(4)
         body.append(self.flow)
+
+        # Rodapé discreto com versão e link do GitHub (CONTRIBUTING.md)
+        footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        footer.add_css_class("footer-bar")
+
+        spacer = Gtk.Box()
+        spacer.set_hexpand(True)
+        footer.append(spacer)
+
+        ver_lbl = Gtk.Label(label=f"Instances v{APP_VERSION}")
+        ver_lbl.add_css_class("footer-text")
+        ver_lbl.set_valign(Gtk.Align.CENTER)
+        footer.append(ver_lbl)
+
+        gh_footer_btn = Gtk.Button()
+        gh_footer_btn.add_css_class("flat")
+        gh_footer_btn.set_tooltip_text("Contribuir no GitHub (CONTRIBUTING.md)")
+        gh_footer_box = Gtk.Box(spacing=5)
+        gh_footer_box.append(make_github_icon(15))
+        gh_footer_lbl = Gtk.Label(label="GitHub")
+        gh_footer_lbl.add_css_class("footer-text")
+        gh_footer_box.append(gh_footer_lbl)
+        gh_footer_btn.set_child(gh_footer_box)
+        gh_footer_btn.connect("clicked", lambda *_: open_url(GITHUB_CONTRIBUTING_URL))
+        footer.append(gh_footer_btn)
+
+        outer.append(footer)
 
         self.refresh()
         self.root_stack.set_visible_child_name("splash")
@@ -1923,12 +1998,7 @@ class MainWindow(Adw.ApplicationWindow):
         instances = self.manager.list_instances()
 
         instances.sort(key=lambda i: (0 if i.id == active_id else 1, i.name.lower()))
-
-        active_inst = next((i for i in instances if i.id == active_id), None)
-        if active_inst:
-            self.title_widget.set_subtitle(f"Vigente: {active_inst.name}")
-        else:
-            self.title_widget.set_subtitle("Nenhuma instância ativa")
+        self.title_widget.set_subtitle("")
 
         self.section_lbl.set_text(f"SUAS INSTÂNCIAS ({len(instances)})")
 
@@ -2053,50 +2123,63 @@ class MainWindow(Adw.ApplicationWindow):
         play_btn.connect("clicked", lambda *_, i=inst: self._on_play_instance(i))
         btn_row.append(play_btn)
 
-        act_btn = Gtk.Button.new_from_icon_name("emblem-default-symbolic")
-        act_btn.add_css_class("card-btn")
-        act_btn.set_sensitive(not is_active)
-        act_btn.set_tooltip_text(
-            "Esta instância já é a vigente" if is_active else "Definir como instância vigente (sem abrir o jogo)"
-        )
-        if not is_active:
-            act_btn.connect("clicked", lambda *_, i=inst: self._on_activate(i))
-        btn_row.append(act_btn)
-
         mods_btn = Gtk.Button.new_from_icon_name("application-x-addon-symbolic")
         mods_btn.add_css_class("card-btn")
         mods_btn.set_tooltip_text("Gerenciar mods desta instância")
         mods_btn.connect("clicked", lambda *_, i=inst: self._on_open_mods_manager(i))
         btn_row.append(mods_btn)
 
-        export_btn = Gtk.Button.new_from_icon_name("document-save-symbolic")
-        export_btn.add_css_class("card-btn")
-        export_btn.set_tooltip_text("Exportar instância (.zip) para backup ou envio")
-        export_btn.connect("clicked", lambda *_, i=inst: self._on_export_instance(i))
-        btn_row.append(export_btn)
+        # Menu 'Mais opções' (mantém o card limpo e com largura exata)
+        more_btn = Gtk.MenuButton(icon_name="view-more-symbolic")
+        more_btn.add_css_class("card-btn")
+        more_btn.set_tooltip_text("Mais opções")
 
-        folder_btn = Gtk.Button.new_from_icon_name("folder-open-symbolic")
-        folder_btn.add_css_class("card-btn")
-        folder_btn.set_tooltip_text("Abrir pasta da instância")
-        folder_btn.connect("clicked", lambda *_, i=inst: self._on_open_folder(i))
-        btn_row.append(folder_btn)
-
-        edit_btn = Gtk.Button.new_from_icon_name("document-edit-symbolic")
-        edit_btn.add_css_class("card-btn")
-        edit_btn.set_tooltip_text("Editar instância")
-        edit_btn.connect("clicked", lambda *_, i=inst: self._on_edit_instance(i))
-        btn_row.append(edit_btn)
-
-        del_btn = Gtk.Button.new_from_icon_name("user-trash-symbolic")
-        del_btn.add_css_class("card-btn")
-        del_btn.set_tooltip_text(
-            "Ative outra instância antes de excluir" if is_active else "Excluir instância"
+        popover = Gtk.Popover()
+        pop_box = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=4,
+            margin_top=6,
+            margin_bottom=6,
+            margin_start=6,
+            margin_end=6,
         )
-        del_btn.set_sensitive(not is_active)
-        if not is_active:
-            del_btn.add_css_class("destructive-action")
-            del_btn.connect("clicked", lambda *_, i=inst: self._on_delete_instance(i))
-        btn_row.append(del_btn)
+
+        def add_menu_item(icon: str, label: str, cb, *, sensitive: bool = True, destructive: bool = False) -> None:
+            b = Gtk.Button()
+            b.add_css_class("flat")
+            b.add_css_class("popover-menu-btn")
+            if destructive:
+                b.add_css_class("destructive-action")
+            b.set_sensitive(sensitive)
+            hb = Gtk.Box(spacing=8)
+            hb.append(Gtk.Image.new_from_icon_name(icon))
+            hb.append(Gtk.Label(label=label, xalign=0))
+            b.set_child(hb)
+            if sensitive:
+                b.connect("clicked", lambda *_: (popover.popdown(), cb()))
+            pop_box.append(b)
+
+        add_menu_item(
+            "emblem-default-symbolic",
+            "Já é a vigente" if is_active else "Definir como vigente",
+            lambda i=inst: self._on_activate(i),
+            sensitive=not is_active,
+        )
+        add_menu_item("folder-open-symbolic", "Abrir pasta", lambda i=inst: self._on_open_folder(i))
+        add_menu_item("document-save-symbolic", "Exportar (.zip)…", lambda i=inst: self._on_export_instance(i))
+        add_menu_item("document-edit-symbolic", "Editar instância", lambda i=inst: self._on_edit_instance(i))
+        pop_box.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+        add_menu_item(
+            "user-trash-symbolic",
+            "Excluir instância",
+            lambda i=inst: self._on_delete_instance(i),
+            sensitive=not is_active,
+            destructive=not is_active,
+        )
+
+        popover.set_child(pop_box)
+        more_btn.set_popover(popover)
+        btn_row.append(more_btn)
 
         inner.append(btn_row)
         card.append(inner)
