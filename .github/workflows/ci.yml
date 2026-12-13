@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-and-package:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Instalar dependências de sistema (GTK/GdkPixbuf/Pillow)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-gi gir1.2-gdkpixbuf-2.0 librsvg2-common python3-pil dpkg
+
+      - name: Instalar dependências Python em vendor/
+        run: |
+          python3 -m pip install --target ./vendor -r requirements.txt
+
+      - name: Verificar sintaxe Python
+        run: |
+          python3 -m py_compile *.py tests/*.py
+
+      - name: Executar suíte de testes unitários e de integração
+        run: |
+          python3 -m unittest discover -s tests -v
+
+      - name: Construir e validar pacote .deb
+        run: |
+          ./build_deb.sh
+          dpkg-deb -I dist/instances_*.deb
+          dpkg-deb -c dist/instances_*.deb | head -n 30

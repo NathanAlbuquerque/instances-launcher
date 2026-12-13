@@ -1,5 +1,9 @@
 # Instances — Launcher & Gerenciador Nativo de Instâncias (GTK4 / Libadwaita)
 
+[![CI](https://github.com/NathanAlbuquerque/instances-launcher/actions/workflows/ci.yml/badge.svg)](https://github.com/NathanAlbuquerque/instances-launcher/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/NathanAlbuquerque/instances-launcher)](https://github.com/NathanAlbuquerque/instances-launcher/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 Aplicativo desktop nativo para Linux (Ubuntu / GNOME) escrito em **Python + GTK4 + Libadwaita** para criar, isolar, personalizar e executar instâncias de Minecraft de forma rápida, leve e sem anúncios.
 
 ---
