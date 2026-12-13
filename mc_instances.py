@@ -181,6 +181,24 @@ flowboxchild:selected {
     font-size: 12px;
     padding: 10px;
 }
+.splash-bg {
+    background: radial-gradient(circle at 50% 42%, rgba(99, 102, 241, 0.16) 0%, rgba(15, 23, 42, 0.0) 62%);
+}
+.splash-title {
+    font-size: 28px;
+    font-weight: 800;
+    letter-spacing: 0.6px;
+}
+.splash-sub {
+    font-size: 13px;
+    opacity: 0.68;
+    letter-spacing: 0.3px;
+}
+.splash-bar {
+    min-width: 180px;
+    min-height: 4px;
+    border-radius: 999px;
+}
 """
 
 
@@ -1651,8 +1669,62 @@ class MainWindow(Adw.ApplicationWindow):
         self.toast_overlay = Adw.ToastOverlay()
         self.set_content(self.toast_overlay)
 
-        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        self.toast_overlay.set_child(outer)
+        self.root_stack = Gtk.Stack()
+        self.root_stack.set_vexpand(True)
+        self.root_stack.set_hexpand(True)
+        self.toast_overlay.set_child(self.root_stack)
+
+        # 1. Tela de entrada (splash animado)
+        splash_box = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=14,
+            valign=Gtk.Align.FILL,
+            halign=Gtk.Align.FILL,
+        )
+        splash_box.add_css_class("splash-bg")
+
+        self.splash_inner = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=12,
+            valign=Gtk.Align.CENTER,
+            halign=Gtk.Align.CENTER,
+            vexpand=True,
+            hexpand=True,
+        )
+        self.splash_inner.set_opacity(0.0)
+
+        icon_svg = Path(__file__).resolve().parent / "icon.svg"
+        if not icon_svg.is_file():
+            icon_svg = Path("/usr/share/icons/hicolor/scalable/apps/instances.svg")
+        if icon_svg.is_file():
+            logo = Gtk.Picture.new_for_filename(str(icon_svg))
+            logo.set_size_request(92, 92)
+            logo.set_halign(Gtk.Align.CENTER)
+            self.splash_inner.append(logo)
+
+        sp_title = Gtk.Label(label="Instances")
+        sp_title.add_css_class("splash-title")
+        self.splash_inner.append(sp_title)
+
+        sp_sub = Gtk.Label(label="Launcher & Gerenciador de Instâncias")
+        sp_sub.add_css_class("splash-sub")
+        self.splash_inner.append(sp_sub)
+
+        self.splash_bar = Gtk.ProgressBar()
+        self.splash_bar.add_css_class("splash-bar")
+        self.splash_bar.set_halign(Gtk.Align.CENTER)
+        self.splash_bar.set_margin_top(6)
+        self.splash_bar.set_fraction(0.0)
+        self.splash_inner.append(self.splash_bar)
+
+        splash_box.append(self.splash_inner)
+        self.root_stack.add_named(splash_box, "splash")
+
+        # 2. Conteúdo principal
+        self.main_outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.main_outer.set_opacity(0.0)
+        self.root_stack.add_named(self.main_outer, "main")
+        outer = self.main_outer
 
         # HeaderBar
         header = Adw.HeaderBar()
@@ -1745,6 +1817,56 @@ class MainWindow(Adw.ApplicationWindow):
         body.append(self.flow)
 
         self.refresh()
+        self.root_stack.set_visible_child_name("splash")
+        self._start_entrance_animation()
+
+    def _start_entrance_animation(self) -> None:
+        """Animação suave de entrada (60 FPS, funciona mesmo com animações do GNOME desligadas)."""
+        state = {"step": 0}
+        fade_in_steps = 16   # ~260 ms
+        hold_steps = 20      # ~320 ms
+        fade_out_steps = 12  # ~190 ms
+        main_in_steps = 16   # ~260 ms
+
+        def tick() -> bool:
+            s = state["step"]
+            state["step"] = s + 1
+
+            if s <= fade_in_steps:
+                t = s / fade_in_steps
+                eased = 1.0 - (1.0 - t) ** 3
+                self.splash_inner.set_opacity(eased)
+                self.splash_bar.set_fraction(0.35 * eased)
+                return True
+
+            s2 = s - fade_in_steps
+            if s2 <= hold_steps:
+                t = s2 / hold_steps
+                self.splash_bar.set_fraction(0.35 + 0.65 * t)
+                return True
+
+            s3 = s2 - hold_steps
+            if s3 <= fade_out_steps:
+                t = s3 / fade_out_steps
+                self.splash_inner.set_opacity(max(0.0, 1.0 - t))
+                return True
+
+            if s3 == fade_out_steps + 1:
+                self.root_stack.set_visible_child_name("main")
+                self.main_outer.set_opacity(0.0)
+                return True
+
+            s4 = s3 - fade_out_steps - 1
+            if s4 <= main_in_steps:
+                t = s4 / main_in_steps
+                eased = 1.0 - (1.0 - t) ** 3
+                self.main_outer.set_opacity(eased)
+                return True
+
+            self.main_outer.set_opacity(1.0)
+            return False
+
+        GLib.timeout_add(16, tick)
 
     def show_toast(self, message: str) -> None:
         self.toast_overlay.add_toast(Adw.Toast.new(message))
